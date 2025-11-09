@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AI Food Finder — Gemini + Maps</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #020202;
+      --card: rgba(10,10,20,0.85);
+      --text: #f5f5f5;
+      --muted: #9aa0aa;
+      --accent: #00e0ff;
+      --accent2: #ff0080;
+    }
+    *{box-sizing:border-box;font-family:'Inter',system-ui;transition:all 0.3s ease;}
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 20%, #0a0f1c 0%, #000000 100%);
+      color: var(--text);
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+    canvas#particles {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: -1;
+      background: transparent;
+    }
+    .container {max-width: 1100px; margin: 40px auto; padding: 20px; animation: fadeIn 1s ease;}
+    @keyframes fadeIn {from{opacity:0;transform:translateY(30px);}to{opacity:1;transform:translateY(0);}}
+    header {display:flex;align-items:center;gap:16px;margin-bottom:20px;}
+    header h1{font-size:24px;margin:0;color:var(--accent);}
+    p.lead{color:var(--muted);margin:0;}
+    .card {background: var(--card);border: 1px solid rgba(255,255,255,0.05);border-radius: 16px;padding: 20px;box-shadow: 0 0 20px rgba(0,255,255,0.15);backdrop-filter: blur(10px);}
+    .grid {display:grid;grid-template-columns:380px 1fr;gap:18px;margin-top:18px;}
+    .preview {height:260px;background:linear-gradient(135deg,#111,#1a1a2e);border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;box-shadow:0 0 20px rgba(0,255,255,0.15);}
+    .preview img {max-width:100%;max-height:100%;object-fit:cover;position:absolute;width:100%;height:100%;top:0;left:0;opacity:0;transition:opacity 1.2s ease;}
+    .btn {background: linear-gradient(90deg,var(--accent),var(--accent2));color:#fff;border:0;padding:10px 14px;border-radius:8px;cursor:pointer;font-weight:600;box-shadow:0 0 12px rgba(255,0,150,0.4);}
+    .btn:hover {filter:brightness(1.2);}
+    .btn.ghost {background: transparent;border: 1px solid var(--accent);color: var(--accent);}
+    .btn.ghost:hover {background:rgba(0,255,255,0.1);}
+    .meta{font-size:13px;color:var(--muted);}
+    #map {height:400px;border-radius:12px;margin-top:10px;}
+    .place{padding:10px;border-radius:8px;background:rgba(255,255,255,0.05);margin-bottom:8px;}
+    .place:hover{background:rgba(255,255,255,0.1);}
+    .food-gallery {display:flex;overflow:hidden;gap:10px;margin-top:30px;}
+    .food-gallery img {width:180px;height:120px;object-fit:cover;border-radius:12px;transition:transform 0.4s ease,box-shadow 0.4s ease;}
+    .food-gallery img:hover {transform:scale(1.05);box-shadow:0 0 20px rgba(255,0,128,0.6);}
+    footer{text-align:center;color:var(--muted);font-size:13px;margin-top:20px;}
+    #progressBarContainer {width: 100%;height: 8px;background: rgba(255,255,255,0.1);border-radius: 8px;overflow: hidden;margin-top: 10px;display: none;}
+    #progressBar {width: 0%;height: 100%;background: linear-gradient(90deg, var(--accent), var(--accent2));animation: progressAnim 2s linear infinite;}
+    @keyframes progressAnim {0% {filter: hue-rotate(0deg);}100% {filter: hue-rotate(360deg);}}
+  </style>
+</head>
+<body>
+  <canvas id="particles"></canvas>
+  <div class="container">
+    <header>
+      <h1>AI Food Finder</h1>
+      <p class="lead">Upload food photos — get AI insights & nearby restaurants</p>
+    </header>
+    <div class="card">
+      <div class="grid">
+        <div>
+          <div class="preview" id="preview">
+            <img src="https://i.postimg.cc/47x2RJdC/eat-1237431.jpg" class="slideshow">
+            <img src="https://i.postimg.cc/nskSWsn6/nem-2856543.jpg" class="slideshow">
+            <img src="https://i.postimg.cc/bGSTNBj5/amirali-mirhashemian-jh5Xy-K4Rr3Y-unsplash.jpg" class="slideshow">
+            <img src="https://i.postimg.cc/hJQrP5qV/lucas-andrade-3Uj0Gw-Vm-Oe-Y-unsplash.jpg" class="slideshow">
+            <img src="https://i.postimg.cc/cKtm4bNb/sushmita-chatterjee-Xnb826JWd-DI-unsplash.jpg" class="slideshow">
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;">
+            <label class="btn" for="imageInput">Upload Image</label>
+            <input type="file" id="imageInput" accept="image/*" style="display:none;">
+            <button class="btn ghost" id="detectBtn">Detect & Search</button>
+          </div>
+          <div id="progressBarContainer"><div id="progressBar"></div></div>
+          <div class="meta" style="margin-top:8px;">Detected items: <span id="labels">—</span></div>
+          <div class="meta">Location: <span id="loc">not set</span></div>
+          <div class="meta" id="aiSuggestion" style="margin-top:8px;"></div>
+        </div>
+        <div>
+          <div id="map" class="card"></div>
+          <div style="margin-top:12px;font-size:14px;color:var(--muted)">Nearby restaurants:</div>
+          <div id="placesList"></div>
+        </div>
+      </div>
+      <div class="food-gallery" id="foodGallery">
+        <img src="https://i.postimg.cc/47x2RJdC/eat-1237431.jpg">
+        <img src="https://i.postimg.cc/nskSWsn6/nem-2856543.jpg">
+        <img src="https://i.postimg.cc/bGSTNBj5/amirali-mirhashemian-jh5Xy-K4Rr3Y-unsplash.jpg">
+        <img src="https://i.postimg.cc/hJQrP5qV/lucas-andrade-3Uj0Gw-Vm-Oe-Y-unsplash.jpg">
+        <img src="https://i.postimg.cc/cKtm4bNb/sushmita-chatterjee-Xnb826JWd-DI-unsplash.jpg">
+      </div>
+    </div>
+    <footer>Built with Google Maps, Gemini & Vision APIs by X23135191  — © 2025</footer>
+  </div>
+
+  <script>
+    const GOOGLE_API_KEY = 'AIzaSyCABqWaR4pjHwPBDknEdnzlSIgk0ubhuLw';
+    const GEMINI_API_KEY = 'AIzaSyCABqWaR4pjHwPBDknEdnzlSIgk0ubhuLw';
+    let selectedImageBase64 = null, map, placesService, userLocation;
+    const imageInput = document.getElementById('imageInput');
+    const preview = document.getElementById('preview');
+    const detectBtn = document.getElementById('detectBtn');
+    const labelsEl = document.getElementById('labels');
+    const locEl = document.getElementById('loc');
+    const placesList = document.getElementById('placesList');
+    const aiSuggestion = document.getElementById('aiSuggestion');
+    const foodGallery = document.getElementById('foodGallery');
+    const progressBarContainer = document.getElementById('progressBarContainer');
+    const progressBar = document.getElementById('progressBar');
+
+    const slidesContainer = preview;
+    let slides = Array.from(slidesContainer.querySelectorAll('img'));
+    let slideIndex = 0;
+    let slideshowInterval = setInterval(nextSlide, 2000);
+
+    function nextSlide(){
+      slides.forEach((img,i)=> img.style.opacity = i===slideIndex ? '1' : '0');
+      slideIndex = (slideIndex+1) % slides.length;
+    }
+
+    imageInput.addEventListener('change', e=>{
+      const file = e.target.files[0];
+      if(!file) return;
+      clearInterval(slideshowInterval);
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        selectedImageBase64 = reader.result.split(',')[1];
+        preview.innerHTML = `<img src="${reader.result}" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;opacity:1;">`;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    detectBtn.addEventListener('click', async ()=>{
+      if(!selectedImageBase64) return alert('Please upload an image first.');
+      showProgress(true);
+      await detectFoodItems(selectedImageBase64);
+      showProgress(false);
+    });
+
+    function showProgress(state){
+      progressBarContainer.style.display = state ? 'block' : 'none';
+      if(state){
+        progressBar.style.width='0%';
+        let w=0;
+        const t=setInterval(()=>{w=(w+2)%100;progressBar.style.width=w+'%';},100);
+        const stopWhenHidden = setInterval(()=>{ if(progressBarContainer.style.display==='none'){ clearInterval(t); clearInterval(stopWhenHidden); } },200);
+      }
+    }
+
+    async function detectFoodItems(base64Image){
+      labelsEl.textContent = 'Detecting...';
+      const body = {requests:[{image:{content:base64Image},features:[{type:'LABEL_DETECTION',maxResults:10}]}]};
+      const resp = await fetch(`https://vision.googleapis.com/v1/images:annotate?key=${GOOGLE_API_KEY}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      });
+      const data = await resp.json();
+      const annotations = data.responses?.[0]?.labelAnnotations||[];
+
+      const exclude = ['food','dish','meal','cuisine','plate','snack','dessert','cooked','served','breakfast','lunch','dinner','ingredient','recipe','restaurant','utensil','tableware','kitchenware','drink','beverage'];
+
+      const foodLabels = annotations.filter(l=>l.score>0.75 && !exclude.includes(l.description.toLowerCase())).map(l=>l.description.toLowerCase());
+
+      labelsEl.textContent = foodLabels.join(', ') || 'No specific items detected.';
+
+      const refinedKeyword = await refineDishKeyword(foodLabels);
+      await generateDishDescription(refinedKeyword);
+      await generateFoodImages(refinedKeyword);
+      await getLocationAndSearch(refinedKeyword);
+    }
+
+    async function refineDishKeyword(labels){
+      if(!labels.length) return 'restaurant';
+      const prompt = `
+You are a culinary AI expert. From this list of detected image labels:
+${labels.join(', ')}
+
+Select only one edible food item that is most likely the main dish or ingredient.
+Exclude anything not food.
+Return only the exact dish or ingredient name.
+`;
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+      });
+      const data = await resp.json();
+      return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim().toLowerCase() || labels[0];
+    }
+
+    async function generateDishDescription(keyword){
+      aiSuggestion.textContent = 'Analyzing dish...';
+      const prompt = `
+You are a professional food critic. Write a short 2–3 sentence description of the dish called "${keyword}".
+Mention its origin, key ingredients, and typical flavor profile.
+Keep it factual and concise.
+`;
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+      });
+      const data = await resp.json();
+      aiSuggestion.textContent = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || `No description available for "${keyword}".`;
+    }
+
+    async function generateFoodImages(keyword){
+      foodGallery.innerHTML = '';
+      for(let i=0;i<5;i++){
+        const img = document.createElement('img');
+        img.src = `https://image.pollinations.ai/prompt/${encodeURIComponent("gourmet "+keyword+" dish, professional food photography, restaurant style, different angles")}?${Math.random()}`;
+        foodGallery.appendChild(img);
+      }
+      startGalleryCarousel();
+    }
+
+    function startGalleryCarousel(){
+      let scrollPos = 0;
+      if(window._galleryInterval) clearInterval(window._galleryInterval);
+      window._galleryInterval = setInterval(()=>{
+        scrollPos += 1;
+        if(foodGallery.scrollWidth - foodGallery.clientWidth <= 0) scrollPos = 0;
+        if(scrollPos > foodGallery.scrollWidth - foodGallery.clientWidth) scrollPos = 0;
+        foodGallery.scrollTo({left: scrollPos, behavior:'smooth'});
+      },40);
+    }
+
+    async function getLocationAndSearch(keyword){
+      if(!navigator.geolocation){ locEl.textContent='Geolocation not supported'; return; }
+      locEl.textContent='Requesting location...';
+      navigator.geolocation.getCurrentPosition(pos=>{
+        userLocation={lat:pos.coords.latitude,lng:pos.coords.longitude};
+        locEl.textContent = `${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)}`;
+        if(!map) initMap();
+        map.setCenter(userLocation);
+        const waitForService = setInterval(()=>{
+          if(placesService){
+            clearInterval(waitForService);
+            const req = {location:userLocation,radius:5000,type:'restaurant',keyword};
+            placesService.nearbySearch(req,handlePlacesResults);
+          }
+        },300);
+      },()=>{ locEl.textContent='Location denied'; });
+    }
+
+    function initMap(){
+      map = new google.maps.Map(document.getElementById('map'),{
+        center:{lat:51.5074,lng:-0.1278},zoom:13,
+        styles:[
+          {elementType:'geometry',stylers:[{color:'#0a0a0a'}]},
+          {featureType:'water',stylers:[{color:'#0f2027'}]},
+          {elementType:'labels.text.stroke',stylers:[{color:'#000'}]},
+          {elementType:'labels.text.fill',stylers:[{color:'#00e0ff'}]}
+        ]
+      });
+      placesService = new google.maps.places.PlacesService(map);
+    }
+
+    function handlePlacesResults(results,status){
+      placesList.innerHTML='';
+      if(status!==google.maps.places.PlacesServiceStatus.OK||!results.length){
+        placesList.innerHTML='<div style="color:var(--muted)">No restaurants found nearby.</div>';return;
+      }
+      results.slice(0,10).forEach(place=>{
+        const div = document.createElement('div');
+        div.className='place';
+        div.innerHTML = `<strong>${place.name}</strong><br><span style="font-size:12px;color:var(--muted)">${place.vicinity||''}</span>`;
+        div.addEventListener('click',()=>map.panTo(place.geometry.location));
+        placesList.appendChild(div);
+        new google.maps.Marker({map,position:place.geometry.location,animation:google.maps.Animation.DROP});
+      });
+    }
+
+    function loadMapsScript(){
+      const s=document.createElement('script');
+      s.src=`https://maps.googleapis.com/maps/api/js?key=${GOOGLE_API_KEY}&libraries=places&callback=onMapsLoaded`;
+      s.async=true;s.defer=true;document.head.appendChild(s);
+    }
+    window.onMapsLoaded = ()=>{ initMap(); };
+    loadMapsScript();
+
+    const canvas=document.getElementById('particles'),ctx=canvas.getContext('2d');
+    let particles=[];
+    function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
+    window.addEventListener('resize',resize);resize();
+    for(let i=0;i<60;i++){particles.push({x:Math.random()*canvas.width,y:Math.random()*canvas.height,r:Math.random()*3+1,dx:(Math.random()-0.5)*0.5,dy:(Math.random()-0.5)*0.5,color:`hsl(${Math.random()*360},100%,60%)`});}
+    function animate(){ctx.clearRect(0,0,canvas.width,canvas.height);particles.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=10;ctx.fill();p.x+=p.dx;p.y+=p.dy;if(p.x<0||p.x>canvas.width)p.dx*=-1;if(p.y<0||p.y>canvas.height)p.dy*=-1;});requestAnimationFrame(animate);}
+    animate();
+
+    window.addEventListener('load',()=>{
+      slides = Array.from(slidesContainer.querySelectorAll('img'));
+      if(slides.length) { slides.forEach((img,i)=> img.style.opacity = i===0 ? '1' : '0'); slideIndex = 1; }
+      clearInterval(slideshowInterval);
+      slideshowInterval = setInterval(nextSlide,2000);
+    });
+  </script>
+  <script async src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_API_KEY&libraries=places"></script>
+</body>
+</html>
